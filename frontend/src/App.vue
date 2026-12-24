@@ -37,6 +37,55 @@ const dirty = computed(
 
 const activeId = computed(() => activeDoc.value?.id ?? null);
 
+/** FOLIO-3：每篇文档对应独立可分享链接 /doc/{id}。 */
+function docIdFromLocation(): number | null {
+  const match = /^\/doc\/(\d+)\/?$/.exec(window.location.pathname);
+  if (!match) return null;
+  const id = Number(match[1]);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+function syncDocUrl(id: number | null, replace = false) {
+  const target = id ? `/doc/${id}` : "/";
+  if (window.location.pathname === target) return;
+  const state = { docId: id };
+  if (replace) window.history.replaceState(state, "", target);
+  else window.history.pushState(state, "", target);
+}
+
+async function copyShareLink() {
+  const doc = activeDoc.value;
+  if (!doc) return;
+  const url = `${window.location.origin}/doc/${doc.id}`;
+  let copied = false;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(url);
+      copied = true;
+    }
+  } catch {
+    copied = false;
+  }
+  if (!copied) {
+    try {
+      const helper = document.createElement("textarea");
+      helper.value = url;
+      helper.setAttribute("readonly", "true");
+      helper.style.position = "fixed";
+      helper.style.top = "-1000px";
+      helper.style.opacity = "0";
+      document.body.appendChild(helper);
+      helper.select();
+      copied = document.execCommand("copy");
+      document.body.removeChild(helper);
+    } catch {
+      copied = false;
+    }
+  }
+  if (copied) toast(`文档链接已复制：${url}`);
+  else toast(`复制失败，请手动复制地址栏链接：${url}`, "error");
+}
+
 function toast(text: string, kind: "info" | "error" = "info") {
   const id = (toastSeq += 1);
   toasts.value.push({ id, text, kind });
@@ -79,11 +128,17 @@ async function save(options: { silent?: boolean } = {}): Promise<boolean> {
   }
 }
 
-async function openDoc(id: number, options: { skipSave?: boolean } = {}) {
-  if (activeDoc.value?.id === id) return;
+async function openDoc(
+  id: number,
+  options: { skipSave?: boolean; replaceUrl?: boolean; updateUrl?: boolean } = {}
+): Promise<boolean> {
+  if (activeDoc.value?.id === id) {
+    if (options.updateUrl !== false) syncDocUrl(id, options.replaceUrl === true);
+    return true;
+  }
   if (dirty.value && !options.skipSave) {
     const ok = await save({ silent: true });
-    if (!ok) return;
+    if (!ok) return false;
   }
   try {
     const detail = await api.getDocument(id);
@@ -91,9 +146,12 @@ async function openDoc(id: number, options: { skipSave?: boolean } = {}) {
     draftTitle.value = detail.title;
     draftContent.value = detail.content;
     mode.value = "split";
+    if (options.updateUrl !== false) syncDocUrl(id, options.replaceUrl === true);
+    return true;
   } catch (err) {
     toast(err instanceof Error ? err.message : "打开文档失败", "error");
     void refreshLists().catch(() => undefined);
+    return false;
   }
 }
 
@@ -110,6 +168,7 @@ async function createDoc() {
     draftTitle.value = detail.title;
     draftContent.value = detail.content;
     mode.value = "split";
+    syncDocUrl(detail.id);
     await refreshLists();
     editorRef.value?.focusTitle();
     toast("已新建文档，输入标题开始写作");
@@ -132,7 +191,9 @@ async function removeDoc() {
     toast(`已删除文档「${doc.title}」`);
     await refreshLists();
     if (documents.value.length > 0) {
-      await openDoc(documents.value[0].id, { skipSave: true });
+      await openDoc(documents.value[0].id, { skipSave: true, replaceUrl: true });
+    } else {
+      syncDocUrl(null, true);
     }
   } catch (err) {
     toast(err instanceof Error ? err.message : "删除文档失败", "error");
@@ -176,12 +237,42 @@ function onKeydown(event: KeyboardEvent) {
   }
 }
 
+async function onPopState() {
+  const wanted = docIdFromLocation();
+  if (wanted !== null) {
+    if (wanted !== activeDoc.value?.id) await openDoc(wanted, { updateUrl: false });
+    return;
+  }
+  if (documents.value.length > 0) {
+    if (documents.value[0].id !== activeDoc.value?.id) {
+      await openDoc(documents.value[0].id, { skipSave: true, replaceUrl: true });
+    } else {
+      syncDocUrl(documents.value[0].id, true);
+    }
+  } else if (activeDoc.value) {
+    activeDoc.value = null;
+    syncDocUrl(null, true);
+  }
+}
+
 onMounted(async () => {
   window.addEventListener("keydown", onKeydown);
+  window.addEventListener("popstate", onPopState);
   try {
     await refreshLists();
-    if (documents.value.length > 0) {
-      await openDoc(documents.value[0].id, { skipSave: true });
+    const wanted = docIdFromLocation();
+    if (wanted !== null) {
+      const opened = await openDoc(wanted, { skipSave: true, replaceUrl: true });
+      if (!opened) {
+        if (documents.value.length > 0) {
+          toast(`未找到链接中的文档 #${wanted}，已打开最近的文档`, "error");
+          await openDoc(documents.value[0].id, { skipSave: true, replaceUrl: true });
+        } else {
+          syncDocUrl(null, true);
+        }
+      }
+    } else if (documents.value.length > 0) {
+      await openDoc(documents.value[0].id, { skipSave: true, replaceUrl: true });
     }
   } catch (err) {
     toast(err instanceof Error ? err.message : "加载数据失败", "error");
@@ -192,6 +283,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", onKeydown);
+  window.removeEventListener("popstate", onPopState);
 });
 
 const featureCards = [
@@ -246,6 +338,7 @@ const featureCards = [
         @save="save()"
         @open-versions="versionOpen = true"
         @open-attachments="attachmentOpen = true"
+        @copy-link="copyShareLink"
         @delete="removeDoc"
       />
 

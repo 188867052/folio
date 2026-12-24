@@ -16,6 +16,7 @@ const emit = defineEmits<{
   (e: "save"): void;
   (e: "open-versions"): void;
   (e: "open-attachments"): void;
+  (e: "copy-link"): void;
   (e: "delete"): void;
 }>();
 
@@ -142,6 +143,23 @@ defineExpose({ focusTitle });
           </button>
         </div>
 
+        <button
+          class="btn ghost"
+          data-testid="copy-link-btn"
+          title="复制当前文档的分享链接"
+          @click="emit('copy-link')"
+        >
+          <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">
+            <path
+              d="M8.5 11.5l3-3M7 9.5l-1.6 1.6a3 3 0 104.2 4.2L11.2 14M13 10.5l1.6-1.6a3 3 0 10-4.2-4.2L8.8 6"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linecap="round"
+            />
+          </svg>
+          链接
+        </button>
         <button class="btn ghost" data-testid="open-versions" @click="emit('open-versions')">
           <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">
             <path d="M10 5v5l3 2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
