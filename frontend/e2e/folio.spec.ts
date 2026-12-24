@@ -66,9 +66,13 @@ test("FOLIO 核心流程：新建 / 编辑 / 目录 / 搜索 / 版本 / 附件",
     await page.screenshot({ path: resolve(EVIDENCE_DIR, "01-welcome.png"), fullPage: false });
   }
 
+  const beforeCreateUrl = page.url();
   await page.getByTestId("new-doc-btn").click();
   const titleInput = page.getByTestId("doc-title");
-  await expect(titleInput).toBeVisible();
+  // 新建完成后地址栏会切到新文档的 /doc/{id}，避免在旧文档上抢先输入
+  await page.waitForURL((url) => url.toString() !== beforeCreateUrl, { timeout: 15000 });
+  await expect(titleInput).toHaveValue("未命名文档");
+  await expect(page).toHaveURL(/\/doc\/\d+$/);
   await titleInput.fill(TITLE);
   await page.getByTestId("doc-content").fill(INITIAL_CONTENT);
 
