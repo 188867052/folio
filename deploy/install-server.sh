@@ -60,11 +60,26 @@ chown -R root:root "$staging_dir"
 rm -rf -- "$release_dir"
 mv -- "$staging_dir" "$release_dir"
 
+# FOLIO-4：统一身份认证（SSO）。客户端密钥从 /etc/sso/sso.env 读取（与 SSO 服务端一致）；
+# 全部配置每次部署重写，保证启用态与回调地址正确。
+sso_secret="$(sed -n 's/^Sso__Clients__folio__Secret=//p' /etc/sso/sso.env 2>/dev/null | head -n1)"
+if [[ -z "$sso_secret" && -f /etc/folio/folio.env ]]; then
+  sso_secret="$(sed -n 's/^FOLIO_SSO_CLIENT_SECRET=//p' /etc/folio/folio.env | head -n1)"
+fi
+if [[ -z "$sso_secret" ]]; then
+  echo "WARNING: /etc/sso/sso.env has no Sso__Clients__folio__Secret; SSO login will fail until FOLIO_SSO_CLIENT_SECRET is provided." >&2
+fi
+
 cat > /etc/folio/folio.env <<EOF
 FOLIO_DATA_DIR=/var/lib/folio
 FOLIO_STATIC_DIR=/opt/folio/current/static
+FOLIO_SSO_ENABLED=true
+FOLIO_SSO_SERVER_URL=http://122.51.32.81:8083
+FOLIO_SSO_CLIENT_ID=folio
+FOLIO_SSO_CLIENT_SECRET=$sso_secret
+FOLIO_SSO_REDIRECT_URI=http://122.51.32.81:8085/api/auth/sso/callback
 EOF
-chmod 0644 /etc/folio/folio.env
+chmod 0600 /etc/folio/folio.env
 
 sed "s/__PORT__/$http_port/" /tmp/folio.service > /etc/systemd/system/folio.service
 chmod 0644 /etc/systemd/system/folio.service

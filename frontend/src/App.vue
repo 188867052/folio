@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { api } from "./api";
-import type { Attachment, DocumentDetail, DocumentSummary, EditorMode, Stats } from "./types";
+import type { Attachment, AuthUser, DocumentDetail, DocumentSummary, EditorMode, Stats } from "./types";
 import { formatBytes } from "./utils/format";
 import AppSidebar from "./components/AppSidebar.vue";
 import AttachmentDrawer from "./components/AttachmentDrawer.vue";
@@ -28,6 +28,68 @@ const attachmentOpen = ref(false);
 const editorRef = ref<InstanceType<typeof DocumentEditor> | null>(null);
 const toasts = ref<ToastItem[]>([]);
 let toastSeq = 0;
+
+// FOLIO-4：统一身份认证（SSO）会话状态。
+const authChecking = ref(true);
+const authUser = ref<AuthUser | null>(null);
+const ssoLoginUrl = ref("");
+const ssoLogoutUrl = ref("");
+let signingOut = false;
+
+function ssoLoginTarget(loginUrl: string, nextPath: string): string {
+  try {
+    const url = new URL(loginUrl, window.location.origin);
+    const next = nextPath.startsWith("/") && !nextPath.startsWith("//") ? nextPath : "/";
+    url.searchParams.set("state", Math.random().toString(36).slice(2));
+    url.searchParams.set("next", next);
+    return url.toString();
+  } catch {
+    return loginUrl;
+  }
+}
+
+async function ensureAuth(): Promise<boolean> {
+  const session = await api.session();
+  ssoLoginUrl.value = session.loginUrl || "";
+  ssoLogoutUrl.value = session.logoutUrl || "";
+  if (session.enabled && !session.authenticated) {
+    if (ssoLoginUrl.value) {
+      window.location.assign(ssoLoginTarget(ssoLoginUrl.value, window.location.pathname + window.location.search));
+    }
+    return false;
+  }
+  if (session.authenticated && session.email) {
+    authUser.value = { email: session.email, displayName: session.displayName || session.email };
+  }
+  return true;
+}
+
+async function signOut() {
+  if (signingOut) return;
+  signingOut = true;
+  const from = window.location.pathname + window.location.search;
+  try {
+    await api.logout();
+  } catch {
+    /* 本地 Cookie 清除失败也继续走 SSO 全局登出 */
+  }
+  authUser.value = null;
+  const returnUrl = ssoLoginTarget(ssoLoginUrl.value || "/", from);
+  if (ssoLogoutUrl.value) {
+    window.location.assign(`${ssoLogoutUrl.value}?returnUrl=${encodeURIComponent(returnUrl)}`);
+  } else {
+    window.location.assign(returnUrl);
+  }
+}
+
+function onUnauthorized() {
+  if (signingOut) return;
+  if (ssoLoginUrl.value) {
+    window.location.assign(ssoLoginTarget(ssoLoginUrl.value, window.location.pathname + window.location.search));
+  } else {
+    window.location.reload();
+  }
+}
 
 const dirty = computed(
   () =>
@@ -258,7 +320,11 @@ async function onPopState() {
 onMounted(async () => {
   window.addEventListener("keydown", onKeydown);
   window.addEventListener("popstate", onPopState);
+  window.addEventListener("folio:unauthorized", onUnauthorized);
   try {
+    const allowed = await ensureAuth();
+    if (!allowed) return;
+    authChecking.value = false;
     await refreshLists();
     const wanted = docIdFromLocation();
     if (wanted !== null) {
@@ -275,6 +341,7 @@ onMounted(async () => {
       await openDoc(documents.value[0].id, { skipSave: true, replaceUrl: true });
     }
   } catch (err) {
+    authChecking.value = false;
     toast(err instanceof Error ? err.message : "加载数据失败", "error");
   } finally {
     loadingDocs.value = false;
@@ -284,6 +351,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", onKeydown);
   window.removeEventListener("popstate", onPopState);
+  window.removeEventListener("folio:unauthorized", onUnauthorized);
 });
 
 const featureCards = [
@@ -315,14 +383,19 @@ const featureCards = [
 </script>
 
 <template>
-  <div class="app-shell">
+  <div v-if="authChecking" class="auth-gate" data-testid="auth-gate">
+    <p class="auth-gate-text" data-testid="auth-gate-text">正在验证登录状态，即将跳转统一身份认证…</p>
+  </div>
+  <div v-else class="app-shell">
     <AppSidebar
       :documents="documents"
       :active-id="activeId"
       :stats="stats"
       :loading="loadingDocs"
+      :user="authUser"
       @select="openDoc"
       @create="createDoc"
+      @logout="signOut"
     />
 
     <main class="workspace">
