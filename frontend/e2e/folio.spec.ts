@@ -61,15 +61,18 @@ test("FOLIO 核心流程：新建 / 编辑 / 目录 / 搜索 / 版本 / 附件",
 
   // FOLIO-4：未登录会先跳转统一身份认证（SSO），登录后自动回到文档首页。
   await page.goto("/");
-  await page.waitForLoadState("domcontentloaded");
+  await Promise.race([
+    page.waitForURL(/122\.51\.32\.81:8083\/login/, { timeout: 15000 }).catch(() => undefined),
+    page.getByTestId("new-doc-btn").waitFor({ state: "visible", timeout: 15000 }).catch(() => undefined)
+  ]);
   if (/122\.51\.32\.81:8083\/login/.test(page.url())) {
     await page.getByPlaceholder("name@example.com").fill(SSO_EMAIL);
     await page.getByPlaceholder("输入密码").fill(SSO_PASSWORD);
     await page.getByRole("button", { name: /登录|进入/ }).first().click();
-    await page.waitForURL(/122\.51\.32\.81:8085\//, { timeout: 20000 });
+    await page.waitForURL(/122\.51\.32\.81:8085\/(?!api\/)/, { timeout: 20000 });
   }
   await expect(page.getByText("Folio").first()).toBeVisible();
-  await expect(page.getByTestId("new-doc-btn")).toBeVisible();
+  await expect(page.getByTestId("new-doc-btn")).toBeVisible({ timeout: 20000 });
 
   // 全新环境先截一张欢迎页
   if (await page.getByTestId("welcome").isVisible().catch(() => false)) {
