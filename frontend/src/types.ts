@@ -1,0 +1,61 @@
+export interface DocumentSummary {
+  id: number;
+  title: string;
+  excerpt: string;
+  createdAt: string;
+  updatedAt: string;
+  versionCount: number;
+  attachmentCount: number;
+}
+
+export interface Attachment {
+  id: number;
+  documentId: number;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  createdAt: string;
+  url: string;
+}
+
+export interface DocumentDetail extends DocumentSummary {
+  content: string;
+  attachments: Attachment[];
+}
+
+export interface VersionSummary {
+  id: number;
+  versionNo: number;
+  title: string;
+  note: string;
+  createdAt: string;
+  size: number;
+}
+
+export interface VersionDetail extends VersionSummary {
+  documentId: number;
+  content: string;
+}
+
+export interface SearchResult {
+  id: number;
+  title: string;
+  snippet: string;
+  matchedIn: "title" | "content" | "both";
+  updatedAt: string;
+}
+
+export interface SearchResponse {
+  query: string;
+  count: number;
+  results: SearchResult[];
+}
+
+export interface Stats {
+  documents: number;
+  versions: number;
+  attachments: number;
+  storageBytes: number;
+}
+
+export type EditorMode = "edit" | "split" | "preview";
