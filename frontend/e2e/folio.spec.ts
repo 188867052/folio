@@ -3,6 +3,8 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 
 const EVIDENCE_DIR = process.env.E2E_EVIDENCE_DIR || resolve(process.cwd(), "artifacts/ui-evidence/FOLIO-1");
+const SSO_EMAIL = process.env.E2E_SSO_EMAIL || "agent@sso.com";
+const SSO_PASSWORD = process.env.E2E_SSO_PASSWORD || "123";
 
 const TITLE = `产品设计文档 · ${Date.now()}`;
 
@@ -57,7 +59,15 @@ test("FOLIO 核心流程：新建 / 编辑 / 目录 / 搜索 / 版本 / 附件",
   });
   page.on("dialog", (dialog) => dialog.accept());
 
+  // FOLIO-4：未登录会先跳转统一身份认证（SSO），登录后自动回到文档首页。
   await page.goto("/");
+  await page.waitForLoadState("domcontentloaded");
+  if (/122\.51\.32\.81:8083\/login/.test(page.url())) {
+    await page.getByPlaceholder("name@example.com").fill(SSO_EMAIL);
+    await page.getByPlaceholder("输入密码").fill(SSO_PASSWORD);
+    await page.getByRole("button", { name: /登录|进入/ }).first().click();
+    await page.waitForURL(/122\.51\.32\.81:8085\//, { timeout: 20000 });
+  }
   await expect(page.getByText("Folio").first()).toBeVisible();
   await expect(page.getByTestId("new-doc-btn")).toBeVisible();
 

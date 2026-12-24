@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { api } from "../api";
-import type { DocumentSummary, SearchResult, Stats } from "../types";
+import type { AuthUser, DocumentSummary, SearchResult, Stats } from "../types";
 import { formatBytes, formatRelativeTime, splitHighlight } from "../utils/format";
 
 const props = defineProps<{
@@ -9,12 +9,19 @@ const props = defineProps<{
   activeId: number | null;
   stats: Stats;
   loading: boolean;
+  user: AuthUser | null;
 }>();
 
 const emit = defineEmits<{
   (e: "select", id: number): void;
   (e: "create"): void;
+  (e: "logout"): void;
 }>();
+
+const userInitials = computed(() => {
+  const name = (props.user?.displayName || props.user?.email || "U").trim();
+  return name.slice(0, 2).toUpperCase();
+});
 
 const query = ref("");
 const results = ref<SearchResult[]>([]);
@@ -170,6 +177,15 @@ function highlight(text: string, q: string) {
           </div>
         </button>
       </template>
+    </div>
+
+    <div v-if="props.user" class="sidebar-user" data-testid="sidebar-user">
+      <span class="sidebar-user-avatar" aria-hidden="true">{{ userInitials }}</span>
+      <span class="sidebar-user-meta">
+        <strong class="sidebar-user-name" data-testid="user-display-name">{{ props.user.displayName }}</strong>
+        <span class="sidebar-user-email" data-testid="user-email">{{ props.user.email }}</span>
+      </span>
+      <button class="sidebar-logout" type="button" data-testid="logout-btn" @click="emit('logout')">退出登录</button>
     </div>
 
     <footer class="sidebar-footer">

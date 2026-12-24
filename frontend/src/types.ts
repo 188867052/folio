@@ -59,3 +59,18 @@ export interface Stats {
 }
 
 export type EditorMode = "edit" | "split" | "preview";
+
+export interface SessionInfo {
+  authenticated: boolean;
+  email: string | null;
+  displayName: string | null;
+  enabled: boolean;
+  clientId: string;
+  loginUrl: string;
+  logoutUrl: string;
+}
+
+export interface AuthUser {
+  email: string;
+  displayName: string;
+}

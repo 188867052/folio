@@ -1,8 +1,10 @@
 import type {
   Attachment,
+  AuthUser,
   DocumentDetail,
   DocumentSummary,
   SearchResponse,
+  SessionInfo,
   Stats,
   VersionDetail,
   VersionSummary
@@ -28,6 +30,9 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   } catch {
     throw new ApiError("网络请求失败，请检查服务是否可用", 0);
   }
+  if (res.status === 401) {
+    window.dispatchEvent(new CustomEvent("folio:unauthorized"));
+  }
   if (!res.ok) {
     let message = `请求失败（${res.status}）`;
     try {
@@ -46,6 +51,9 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
+  session: () => request<SessionInfo>("/api/auth/session"),
+  me: () => request<AuthUser>("/api/auth/me"),
+  logout: () => request<{ ok: boolean }>("/api/auth/logout", { method: "POST" }),
   listDocuments: () => request<DocumentSummary[]>("/api/documents"),
   getDocument: (id: number) => request<DocumentDetail>(`/api/documents/${id}`),
   createDocument: (title: string, content: string) =>

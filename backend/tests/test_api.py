@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from app import auth as folio_auth  # noqa: E402
 from app.main import create_app  # noqa: E402
 
 
@@ -21,7 +22,93 @@ def client(tmp_path):
     (static / "assets" / "app.js").write_text("console.log('folio')", encoding="utf-8")
     app = create_app(data_dir=tmp_path / "data", static_dir=static)
     with TestClient(app) as c:
+        # FOLIO-4：默认启用 SSO，接口测试统一带上已登录会话 Cookie。
+        c.cookies.set(folio_auth.COOKIE_NAME, folio_auth.issue_token("agent@sso.com", "Agent"))
         yield c
+
+
+def test_folio4_sso_requires_login_and_exposes_config(client):
+    client.cookies.clear()
+    assert client.get("/api/documents").status_code == 401
+    assert client.get("/api/stats").status_code == 401
+    # 健康检查与登录入口保持公开。
+    assert client.get("/api/health").status_code == 200
+
+    cfg = client.get("/api/auth/sso/config")
+    assert cfg.status_code == 200
+    body = cfg.json()
+    assert body["enabled"] is True
+    assert body["clientId"] == "folio"
+    assert body["loginUrl"].startswith("http")
+    assert "clientId=folio" in body["loginUrl"]
+    assert "redirectUri=" in body["loginUrl"]
+    assert body["logoutUrl"].endswith("/logout")
+
+    session = client.get("/api/auth/session").json()
+    assert session["authenticated"] is False
+    assert session["loginUrl"] == body["loginUrl"]
+
+
+def test_folio4_sso_callback_sets_cookie_and_logout_clears(client, monkeypatch):
+    client.cookies.clear()
+
+    def fake_validate(ticket: str):
+        assert ticket == "one-time-ticket"
+        return {"email": "admin@sso.com", "displayName": "Admin", "sessionHash": "sid-hash"}
+
+    monkeypatch.setattr(folio_auth, "validate_ticket", fake_validate)
+    monkeypatch.setattr(folio_auth, "session_is_valid", lambda identity: bool(identity))
+
+    resp = client.get(
+        "/api/auth/sso/callback",
+        params={"ticket": "one-time-ticket", "state": "st", "next": "/doc/12"},
+        follow_redirects=False,
+    )
+    assert resp.status_code == 302
+    assert resp.headers["location"] == "/doc/12"
+    assert folio_auth.COOKIE_NAME in resp.cookies or folio_auth.COOKIE_NAME in client.cookies
+
+    session = client.get("/api/auth/session").json()
+    assert session["authenticated"] is True
+    assert session["email"] == "admin@sso.com"
+    assert session["displayName"] == "Admin"
+    assert client.get("/api/documents").status_code == 200
+    me = client.get("/api/auth/me").json()
+    assert me == {"email": "admin@sso.com", "displayName": "Admin"}
+
+    out = client.post("/api/auth/logout")
+    assert out.status_code == 200
+    assert client.get("/api/documents").status_code == 401
+
+    # 再次用同一张已失效票据回调（mock 返回 None）应回到登录页并带错误标记。
+    monkeypatch.setattr(folio_auth, "validate_ticket", lambda ticket: None)
+    bad = client.get("/api/auth/sso/callback", params={"ticket": "expired", "next": "//evil.example"}, follow_redirects=False)
+    assert bad.status_code == 302
+    assert bad.headers["location"] == "/login?error=sso"
+
+
+def test_folio4_sso_next_is_sanitized(client, monkeypatch):
+    client.cookies.clear()
+    monkeypatch.setattr(
+        folio_auth,
+        "validate_ticket",
+        lambda ticket: {"email": "agent@sso.com", "displayName": "Agent", "sessionHash": None},
+    )
+    resp = client.get(
+        "/api/auth/sso/callback",
+        params={"ticket": "t", "next": "//evil.example/path"},
+        follow_redirects=False,
+    )
+    assert resp.status_code == 302
+    assert resp.headers["location"] == "/"
+    assert folio_auth.safe_next("https://evil.example") == "/"
+    assert folio_auth.safe_next("/doc/3") == "/doc/3"
+
+
+def test_folio4_expired_or_tampered_token_rejected(client):
+    client.cookies.clear()
+    client.cookies.set(folio_auth.COOKIE_NAME, "tampered.token")
+    assert client.get("/api/documents").status_code == 401
 
 
 def create_doc(client, title="我的第一篇文档", content="# 标题\n\n这是正文"):

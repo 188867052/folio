@@ -6,11 +6,12 @@ import re
 import uuid
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 
-from . import db
+from . import auth, db
 from .schemas import DocumentCreate, DocumentUpdate
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
@@ -64,6 +65,79 @@ def create_app(data_dir: str | Path | None = None, static_dir: str | Path | None
     @app.get("/api/stats")
     def stats() -> dict:
         return db.stats()
+
+    # ---------------- FOLIO-4：统一身份认证（SSO） ----------------
+    @app.middleware("http")
+    async def sso_auth_guard(request: Request, call_next):
+        path = request.url.path
+        if (
+            auth.sso_enabled()
+            and path.startswith("/api/")
+            and path != "/api/health"
+            and not path.startswith("/api/auth/")
+        ):
+            identity = auth.resolve_identity(request)
+            if identity is None or not await run_in_threadpool(auth.session_is_valid, identity):
+                return JSONResponse(
+                    {"detail": "未登录或登录已过期"},
+                    status_code=401,
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+        return await call_next(request)
+
+    @app.get("/api/auth/sso/config")
+    def auth_sso_config() -> dict:
+        return auth.public_config()
+
+    @app.get("/api/auth/session")
+    def auth_session(request: Request) -> dict:
+        config = auth.public_config()
+        if not config["enabled"]:
+            return {"authenticated": True, "email": "", "displayName": "本地用户", **config}
+        identity = auth.resolve_identity(request)
+        if identity is not None and auth.session_is_valid(identity):
+            return {
+                "authenticated": True,
+                "email": identity["sub"],
+                "displayName": identity.get("name") or identity["sub"],
+                **config,
+            }
+        return {"authenticated": False, "email": None, "displayName": None, **config}
+
+    @app.get("/api/auth/me")
+    def auth_me(request: Request) -> dict:
+        identity = auth.require_identity(request)
+        return {"email": identity["sub"], "displayName": identity.get("name") or identity["sub"]}
+
+    @app.get("/api/auth/sso/callback")
+    def auth_sso_callback(
+        ticket: str = Query(default=""),
+        state: str = Query(default=""),
+        next: str = Query(default="/"),
+    ):
+        target = auth.safe_next(next)
+        if not auth.sso_enabled():
+            return RedirectResponse(target, status_code=302)
+        identity = auth.validate_ticket(ticket)
+        if identity is None:
+            return RedirectResponse("/login?error=sso", status_code=302)
+        token = auth.issue_token(identity["email"], identity["displayName"], identity.get("sessionHash"))
+        response = RedirectResponse(target, status_code=302)
+        response.set_cookie(
+            auth.COOKIE_NAME,
+            token,
+            max_age=auth.TOKEN_TTL_HOURS * 3600,
+            httponly=True,
+            samesite="lax",
+            path="/",
+        )
+        return response
+
+    @app.post("/api/auth/logout")
+    def auth_logout() -> JSONResponse:
+        response = JSONResponse({"ok": True})
+        response.delete_cookie(auth.COOKIE_NAME, path="/")
+        return response
 
     # ---------------- 文档 ----------------
     @app.get("/api/documents")
