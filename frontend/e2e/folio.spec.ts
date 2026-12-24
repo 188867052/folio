@@ -50,7 +50,7 @@ test.beforeAll(() => {
   mkdirSync(EVIDENCE_DIR, { recursive: true });
 });
 
-test("FOLIO 核心流程：新建 / 编辑 / 目录 / 搜索 / 版本 / 附件", async ({ page }) => {
+test("FOLIO 核心流程：新建 / 编辑 / 目录 / 搜索 / 版本 / 附件", async ({ page, context }) => {
   const badResponses: string[] = [];
   page.on("response", (response) => {
     if (response.status() >= 400) badResponses.push(`${response.status()} ${response.url()}`);
@@ -201,6 +201,32 @@ test("FOLIO 核心流程：新建 / 编辑 / 目录 / 搜索 / 版本 / 附件",
   await page.reload();
   await expect(page.getByTestId("doc-title")).toHaveValue(TITLE);
   await expect(page.getByTestId("doc-version-count")).toContainText("共 5 个版本");
+
+  // FOLIO-3：每篇文档对应独立可分享链接 /doc/{id}
+  const docUrl = page.url();
+  expect(docUrl).toMatch(/\/doc\/\d+$/);
+  const docId = Number(docUrl.split("/doc/")[1]);
+  await page.getByTestId("copy-link-btn").click();
+  await expect(page.getByTestId("toast").last()).toContainText("文档链接已复制");
+  await expect(page.getByTestId("toast").last()).toContainText(docUrl);
+  await page.screenshot({ path: resolve(EVIDENCE_DIR, "06-share-link.png"), fullPage: false });
+
+  // 新标签页直接打开分享链接：定位到同一文档
+  const shared = await context.newPage();
+  await shared.goto(docUrl);
+  await expect(shared.getByTestId("doc-title")).toHaveValue(TITLE);
+  await expect(shared.getByTestId("doc-version-count")).toContainText("共 5 个版本");
+  await expect(shared.getByTestId("doc-content")).toHaveValue(/产品设计文档/);
+  await shared.getByTestId("doc-content").fill(`${INITIAL_CONTENT}\n## 分享链接\n\n从 /doc/${docId} 直接打开。\n`);
+  await shared.getByTestId("save-btn").click();
+  await expect(shared.getByTestId("doc-version-count")).toContainText("共 6 个版本");
+  await shared.close();
+
+  // 原页面刷新后仍在同一文档链接下，并读取到新版本
+  await page.reload();
+  await expect(page).toHaveURL(new RegExp(`/doc/${docId}$`));
+  await expect(page.getByTestId("doc-title")).toHaveValue(TITLE);
+  await expect(page.getByTestId("doc-version-count")).toContainText("共 6 个版本");
 
   // 清理测试文档
   await page.getByTestId("delete-doc-btn").click();
