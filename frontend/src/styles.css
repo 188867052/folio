@@ -307,6 +307,135 @@ button {
   font-size: 11px;
 }
 
+/* ---------------- FOLIO-7：文档树与面包屑 ---------------- */
+.tree-row {
+  display: block;
+  cursor: pointer;
+}
+
+.tree-row-main {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.tree-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.tree-toggle:hover {
+  background: #e7e5df;
+  color: var(--ink);
+}
+
+.tree-toggle svg {
+  transition: transform 0.12s ease;
+}
+
+.tree-toggle-spacer {
+  width: 16px;
+  flex: none;
+}
+
+.tree-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.tree-child-count {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #eceae5;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 16px;
+}
+
+.tree-add {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.doc-item.tree-row:hover .tree-add {
+  display: inline-flex;
+}
+
+.tree-add:hover {
+  background: #ffffff;
+  color: var(--accent-strong);
+  box-shadow: var(--shadow-sm);
+}
+
+.tree-meta {
+  margin-top: 3px;
+  padding-left: 21px;
+}
+
+.doc-breadcrumb {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.crumb-link {
+  max-width: 180px;
+  padding: 1px 5px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.crumb-link:hover {
+  background: #f0efeb;
+  color: var(--accent-strong);
+}
+
+.crumb-sep {
+  color: #d6d3cc;
+}
+
+.crumb-current {
+  max-width: 220px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+
 .dot {
   color: #d6d3cc;
 }

@@ -264,3 +264,75 @@ def test_search_ranks_title_and_builds_snippet(client):
     assert client.get("/api/search", params={"q": "  "}).json()["count"] == 0
     # 通配符按字面量处理
     assert client.get("/api/search", params={"q": "%"}).json()["count"] == 0
+
+
+# ---------------------------------------------------------------------------
+# FOLIO-7：文档层级树、面包屑与页面移动
+# ---------------------------------------------------------------------------
+
+
+def create_child(client, parent_id, title="子页面", content="子页面内容"):
+    resp = client.post(
+        "/api/documents", json={"title": title, "content": content, "parent_id": parent_id}
+    )
+    assert resp.status_code == 201, resp.text
+    return resp.json()
+
+
+def test_folio7_parent_child_and_breadcrumb(client):
+    root = create_doc(client, title="需求管理")
+    child = create_child(client, root["id"], title="登录模块需求")
+    grand = create_child(client, child["id"], title="验证码子需求")
+
+    # 列表返回 parentId
+    listing = {d["id"]: d for d in client.get("/api/documents").json()}
+    assert listing[root["id"]]["parentId"] is None
+    assert listing[child["id"]]["parentId"] == root["id"]
+    assert listing[grand["id"]]["parentId"] == child["id"]
+
+    # 详情返回自根到当前的面包屑
+    crumbs = client.get(f"/api/documents/{grand['id']}").json()["breadcrumb"]
+    assert [c["id"] for c in crumbs] == [root["id"], child["id"], grand["id"]]
+    assert [c["title"] for c in crumbs] == ["需求管理", "登录模块需求", "验证码子需求"]
+    # 根文档面包屑只有自己
+    assert [c["id"] for c in client.get(f"/api/documents/{root['id']}").json()["breadcrumb"]] == [root["id"]]
+
+
+def test_folio7_invalid_parent_rejected(client):
+    assert client.post("/api/documents", json={"title": "孤儿", "parent_id": 999}).status_code == 422
+
+
+def test_folio7_move_with_cycle_guard(client):
+    root = create_doc(client, title="父页面")
+    child = create_child(client, root["id"], title="子页面")
+
+    # 移到根
+    ok = client.post(f"/api/documents/{child['id']}/move", json={"parent_id": None})
+    assert ok.status_code == 200
+    assert ok.json()["parentId"] is None
+
+    # 移回父下
+    assert client.post(f"/api/documents/{child['id']}/move", json={"parent_id": root["id"]}).status_code == 200
+
+    # 不能移到自己下面
+    assert client.post(f"/api/documents/{root['id']}/move", json={"parent_id": root["id"]}).status_code == 422
+    # 不能移到自己的子孙下面（成环）
+    assert client.post(f"/api/documents/{root['id']}/move", json={"parent_id": child["id"]}).status_code == 422
+    # 父不存在
+    assert client.post(f"/api/documents/{root['id']}/move", json={"parent_id": 999}).status_code == 422
+    # 文档不存在
+    assert client.post("/api/documents/999/move", json={"parent_id": None}).status_code == 404
+
+
+def test_folio7_delete_parent_reparents_children(client):
+    root = create_doc(client, title="上级")
+    mid = create_child(client, root["id"], title="中间层")
+    leaf = create_child(client, mid["id"], title="叶子页")
+
+    assert client.delete(f"/api/documents/{mid['id']}").status_code == 204
+    after = {d["id"]: d for d in client.get("/api/documents").json()}
+    assert leaf["id"] in after
+    assert after[leaf["id"]]["parentId"] == root["id"]
+    # 叶子的面包屑不再包含已删除的中间层
+    crumbs = client.get(f"/api/documents/{leaf['id']}").json()["breadcrumb"]
+    assert [c["id"] for c in crumbs] == [root["id"], leaf["id"]]

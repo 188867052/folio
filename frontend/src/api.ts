@@ -56,10 +56,15 @@ export const api = {
   logout: () => request<{ ok: boolean }>("/api/auth/logout", { method: "POST" }),
   listDocuments: () => request<DocumentSummary[]>("/api/documents"),
   getDocument: (id: number) => request<DocumentDetail>(`/api/documents/${id}`),
-  createDocument: (title: string, content: string) =>
+  createDocument: (title: string, content: string, parentId?: number | null) =>
     request<DocumentDetail>("/api/documents", {
       method: "POST",
-      body: JSON.stringify({ title, content })
+      body: JSON.stringify({ title, content, parent_id: parentId ?? null })
+    }),
+  moveDocument: (id: number, parentId: number | null) =>
+    request<DocumentDetail>(`/api/documents/${id}/move`, {
+      method: "POST",
+      body: JSON.stringify({ parent_id: parentId })
     }),
   updateDocument: (id: number, payload: { title: string; content: string; note?: string }) =>
     request<DocumentDetail>(`/api/documents/${id}`, {

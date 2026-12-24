@@ -6,6 +6,12 @@ export interface DocumentSummary {
   updatedAt: string;
   versionCount: number;
   attachmentCount: number;
+  parentId: number | null;
+}
+
+export interface BreadcrumbItem {
+  id: number;
+  title: string;
 }
 
 export interface Attachment {
@@ -21,6 +27,7 @@ export interface Attachment {
 export interface DocumentDetail extends DocumentSummary {
   content: string;
   attachments: Attachment[];
+  breadcrumb: BreadcrumbItem[];
 }
 
 export interface VersionSummary {

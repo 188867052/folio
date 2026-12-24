@@ -18,6 +18,7 @@ const emit = defineEmits<{
   (e: "open-attachments"): void;
   (e: "copy-link"): void;
   (e: "delete"): void;
+  (e: "open-doc", id: number): void;
 }>();
 
 const title = defineModel<string>("title", { required: true });
@@ -93,6 +94,21 @@ defineExpose({ focusTitle });
   <section class="editor-shell">
     <header class="doc-header">
       <div class="doc-heading">
+        <nav v-if="props.doc.breadcrumb && props.doc.breadcrumb.length > 1" class="doc-breadcrumb" data-testid="doc-breadcrumb" aria-label="页面路径">
+          <template v-for="(item, idx) in props.doc.breadcrumb" :key="item.id">
+            <span v-if="idx > 0" class="crumb-sep" aria-hidden="true">/</span>
+            <button
+              v-if="item.id !== props.doc.id"
+              class="crumb-link"
+              :data-testid="`crumb-${item.id}`"
+              :title="item.title"
+              @click="emit('open-doc', item.id)"
+            >
+              {{ item.title }}
+            </button>
+            <span v-else class="crumb-current" :title="item.title">{{ item.title }}</span>
+          </template>
+        </nav>
         <input
           ref="titleInput"
           v-model="title"

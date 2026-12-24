@@ -2,6 +2,8 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { api } from "../api";
 import type { AuthUser, DocumentSummary, SearchResult, Stats } from "../types";
+import { buildDocTree } from "../tree";
+import DocTreeItem from "./DocTreeItem.vue";
 import { formatBytes, formatRelativeTime, splitHighlight } from "../utils/format";
 
 const props = defineProps<{
@@ -15,8 +17,12 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: "select", id: number): void;
   (e: "create"): void;
+  (e: "create-child", id: number): void;
   (e: "logout"): void;
 }>();
+
+/** FOLIO-7：扁平列表组装为层级树后渲染。 */
+const tree = computed(() => buildDocTree(props.documents));
 
 const userInitials = computed(() => {
   const name = (props.user?.displayName || props.user?.email || "U").trim();
@@ -156,26 +162,15 @@ function highlight(text: string, q: string) {
         <div v-else-if="props.documents.length === 0" class="list-hint" data-testid="doc-list-empty">
           还没有文档，点击上方「新建文档」开始记录吧。
         </div>
-        <button
-          v-for="doc in props.documents"
-          :key="doc.id"
-          class="doc-item"
-          :class="{ active: doc.id === props.activeId }"
-          :data-testid="`doc-item-${doc.id}`"
-          @click="emit('select', doc.id)"
-        >
-          <div class="doc-item-title">{{ doc.title }}</div>
-          <p class="doc-item-excerpt">{{ doc.excerpt || "暂无正文内容" }}</p>
-          <div class="doc-item-meta">
-            <span>{{ formatRelativeTime(doc.updatedAt) }}</span>
-            <span class="dot">·</span>
-            <span>v{{ doc.versionCount }}</span>
-            <template v-if="doc.attachmentCount > 0">
-              <span class="dot">·</span>
-              <span>{{ doc.attachmentCount }} 个附件</span>
-            </template>
-          </div>
-        </button>
+        <DocTreeItem
+          v-for="node in tree"
+          :key="node.id"
+          :node="node"
+          :active-id="props.activeId"
+          :depth="0"
+          @select="(id: number) => emit('select', id)"
+          @create-child="(id: number) => emit('create-child', id)"
+        />
       </template>
     </div>
 

@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from . import auth, db
-from .schemas import DocumentCreate, DocumentUpdate
+from .schemas import DocumentCreate, DocumentMove, DocumentUpdate
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 _SAFE_EXT = re.compile(r"^\.[a-z0-9]{1,10}$")
@@ -149,7 +149,10 @@ def create_app(data_dir: str | Path | None = None, static_dir: str | Path | None
         title = payload.title.strip()
         if not title:
             raise HTTPException(status_code=422, detail="标题不能为空")
-        return db.create_document(title, payload.content)
+        try:
+            return db.create_document(title, payload.content, payload.parent_id)
+        except ValueError as err:
+            raise HTTPException(status_code=422, detail=str(err)) from None
 
     @app.get("/api/documents/{document_id}")
     def get_document(document_id: int) -> dict:
@@ -173,6 +176,16 @@ def create_app(data_dir: str | Path | None = None, static_dir: str | Path | None
     def delete_document(document_id: int) -> None:
         if not db.delete_document(document_id):
             raise HTTPException(status_code=404, detail="文档不存在")
+
+    @app.post("/api/documents/{document_id}/move")
+    def move_document(document_id: int, payload: DocumentMove) -> dict:
+        try:
+            ok, error = db.move_document(document_id, payload.parent_id)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="文档不存在") from None
+        if not ok:
+            raise HTTPException(status_code=422, detail=error)
+        return db.get_document(document_id) or {}
 
     # ---------------- 版本 ----------------
     @app.get("/api/documents/{document_id}/versions")
