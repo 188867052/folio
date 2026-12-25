@@ -24,23 +24,28 @@ const uploadingName = ref("");
 const uploadError = ref("");
 const dragActive = ref(false);
 const fileInput = ref<HTMLInputElement | null>(null);
+// 打开抽屉时的列表加载与上传并发时，只允许最新一次结果落地，避免旧列表覆盖新上传项。
+let itemsSeq = 0;
 
 async function loadAttachments() {
   if (!props.documentId) return;
+  const seq = ++itemsSeq;
   loading.value = true;
   error.value = "";
   uploadError.value = "";
   try {
-    items.value = await api.listAttachments(props.documentId);
+    const list = await api.listAttachments(props.documentId);
+    if (seq === itemsSeq) items.value = list;
   } catch (err) {
-    error.value = err instanceof Error ? err.message : "加载附件失败";
+    if (seq === itemsSeq) error.value = err instanceof Error ? err.message : "加载附件失败";
   } finally {
-    loading.value = false;
+    if (seq === itemsSeq) loading.value = false;
   }
 }
 
 async function uploadFiles(files: File[]) {
   if (!props.documentId || files.length === 0 || uploading.value) return;
+  itemsSeq += 1;
   uploadError.value = "";
   uploading.value = true;
   let uploaded = 0;
@@ -63,6 +68,7 @@ async function uploadFiles(files: File[]) {
     uploading.value = false;
     uploadingName.value = "";
     if (uploaded > 0) {
+      loading.value = false;
       emit("toast", `已上传 ${uploaded} 个附件`);
       emit("changed");
     }

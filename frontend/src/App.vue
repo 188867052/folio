@@ -326,7 +326,6 @@ onMounted(async () => {
   try {
     const allowed = await ensureAuth();
     if (!allowed) return;
-    authChecking.value = false;
     await refreshLists();
     const wanted = docIdFromLocation();
     if (wanted !== null) {
@@ -342,6 +341,8 @@ onMounted(async () => {
     } else if (documents.value.length > 0) {
       await openDoc(documents.value[0].id, { skipSave: true, replaceUrl: true });
     }
+    // 首屏数据与默认文档加载完成后再放行交互，避免自动打开与用户新建/切换竞态。
+    authChecking.value = false;
   } catch (err) {
     authChecking.value = false;
     toast(err instanceof Error ? err.message : "加载数据失败", "error");

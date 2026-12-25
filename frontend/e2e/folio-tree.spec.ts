@@ -23,14 +23,14 @@ test("FOLIO-7 页面层级树与面包屑：新建子页面 / 树形导航 / 展
 
   await page.goto("/");
   await Promise.race([
-    page.waitForURL(/122\.51\.32\.81:8083\/login/, { timeout: 15000 }).catch(() => undefined),
+    page.waitForURL(/117\.62\.207\.234:8083\/login/, { timeout: 15000 }).catch(() => undefined),
     page.getByTestId("new-doc-btn").waitFor({ state: "visible", timeout: 15000 }).catch(() => undefined)
   ]);
-  if (/122\.51\.32\.81:8083\/login/.test(page.url())) {
+  if (/117\.62\.207\.234:8083\/login/.test(page.url())) {
     await page.getByPlaceholder("name@example.com").fill(SSO_EMAIL);
     await page.getByPlaceholder("输入密码").fill(SSO_PASSWORD);
     await page.getByRole("button", { name: /登录|进入/ }).first().click();
-    await page.waitForURL(/122\.51\.32\.81:8085\/(?!api\/)/, { timeout: 20000 });
+    await page.waitForURL(/117\.62\.207\.234:8085\/(?!api\/)/, { timeout: 20000 });
   }
   await expect(page.getByTestId("new-doc-btn")).toBeVisible({ timeout: 20000 });
 
