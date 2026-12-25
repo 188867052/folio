@@ -20,7 +20,8 @@ const loadingDocs = ref(true);
 const activeDoc = ref<DocumentDetail | null>(null);
 const draftTitle = ref("");
 const draftContent = ref("");
-const mode = ref<EditorMode>("split");
+// FOLIO-8：进入页面默认查看态（预览），而不是编辑/分屏。
+const mode = ref<EditorMode>("preview");
 const saving = ref(false);
 const creating = ref(false);
 const versionOpen = ref(false);
@@ -207,7 +208,8 @@ async function openDoc(
     activeDoc.value = detail;
     draftTitle.value = detail.title;
     draftContent.value = detail.content;
-    mode.value = "split";
+    // FOLIO-8：打开已有文档默认进入查看态，用户可手动切到编辑/分屏。
+    mode.value = "preview";
     if (options.updateUrl !== false) syncDocUrl(id, options.replaceUrl === true);
     return true;
   } catch (err) {

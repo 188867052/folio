@@ -218,6 +218,10 @@ test("FOLIO 核心流程：新建 / 编辑 / 目录 / 搜索 / 版本 / 附件",
   await page.reload();
   await expect(page.getByTestId("doc-title")).toHaveValue(TITLE);
   await expect(page.getByTestId("doc-version-count")).toContainText("共 5 个版本");
+  // FOLIO-8：刷新重进后默认是查看态，不出现编辑输入框
+  await expect(page.getByTestId("doc-content")).toHaveCount(0);
+  await expect(page.getByTestId("doc-preview")).toBeVisible();
+  await page.getByTestId("mode-split").click();
 
   // FOLIO-3：每篇文档对应独立可分享链接 /doc/{id}
   const docUrl = page.url();
@@ -233,6 +237,10 @@ test("FOLIO 核心流程：新建 / 编辑 / 目录 / 搜索 / 版本 / 附件",
   await shared.goto(docUrl);
   await expect(shared.getByTestId("doc-title")).toHaveValue(TITLE);
   await expect(shared.getByTestId("doc-version-count")).toContainText("共 5 个版本");
+  // FOLIO-8：直接打开分享链接同样默认查看态，需手动切到编辑
+  await expect(shared.getByTestId("doc-content")).toHaveCount(0);
+  await expect(shared.getByTestId("doc-preview")).toBeVisible();
+  await shared.getByTestId("mode-split").click();
   await expect(shared.getByTestId("doc-content")).toHaveValue(/产品设计文档/);
   await shared.getByTestId("doc-content").fill(`${INITIAL_CONTENT}\n## 分享链接\n\n从 /doc/${docId} 直接打开。\n`);
   await shared.getByTestId("save-btn").click();
