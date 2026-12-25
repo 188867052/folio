@@ -78,7 +78,6 @@ folio/
 │   ├── deploy.sh            # 本地构建 → 打包 → 上传 → 远端安装（默认天翼云）
 │   ├── install-server.sh    # 远端安装/切换版本/重启/健康检查（含 SQL Server 建库）
 │   ├── folio.service        # systemd 单元模板
-│   └── migrate-sqlite-to-mssql.py  # 旧版 SQLite 数据 → SQL Server 迁移脚本
 └── docs/screenshots/        # README 截图
 ```
 
@@ -211,25 +210,6 @@ systemctl restart folio.service
 journalctl -u folio.service -n 100 --no-pager
 curl -s http://127.0.0.1:8085/api/health
 ```
-
-### 从旧版 SQLite 迁移数据
-
-旧服务器（`122.51.32.81`）的 `/var/lib/folio/folio.db` 与 `/var/lib/folio/uploads/` 可通过 `deploy/migrate-sqlite-to-mssql.py` 迁移到 SQL Server `folio` 库：
-
-```bash
-# 1) 生成 T-SQL（保留主键、外键与 UTC 时间戳；换行用 NCHAR(10) 拼接，正文逐字符一致）
-python deploy/migrate-sqlite-to-mssql.py --sqlite folio.db --emit folio-migrate.sql
-
-# 2) 在天翼云服务器执行（sa 密码取自 /etc/sso/sso.env）
-export SQLCMDPASSWORD='<sa 密码>'
-/opt/mssql-tools18/bin/sqlcmd -S 127.0.0.1,1433 -U sa -C -d folio -I -f 65001 -b -i /tmp/folio-migrate.sql
-
-# 3) 同步附件原文件
-ssh root@122.51.32.81 'tar -C /var/lib/folio/uploads -cf - .' \
-  | ssh root@117.62.207.234 'tar -C /var/lib/folio/uploads -xf - && chown -R folio:folio /var/lib/folio/uploads'
-```
-
-生成的脚本可重复执行：按外键安全顺序清空 `attachments → versions → documents` 后按原主键写回（`SET IDENTITY_INSERT ... ON`），自增当前值随之对齐到最大主键。旧库中已废弃的列（如 `documents.parent_id`）会被忽略。
 
 ### 环境变量
 
