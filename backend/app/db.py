@@ -53,7 +53,8 @@ CREATE TABLE IF NOT EXISTS documents (
     title TEXT NOT NULL,
     content TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    parent_id INTEGER REFERENCES documents(id) ON DELETE SET NULL
 );
 CREATE TABLE IF NOT EXISTS versions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -82,6 +83,16 @@ CREATE INDEX IF NOT EXISTS idx_attachments_document ON attachments(document_id);
 def init_db() -> None:
     with _connect() as conn:
         conn.executescript(SCHEMA)
+        # FOLIO-7：旧库幂等迁移——documents 缺 parent_id 列时补列（新库由 SCHEMA 自带）。
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(documents)")}
+        if "parent_id" not in columns:
+            conn.execute(
+                "ALTER TABLE documents ADD COLUMN parent_id INTEGER "
+                "REFERENCES documents(id) ON DELETE SET NULL"
+            )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_documents_parent ON documents(parent_id)"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -137,6 +148,7 @@ def _doc_summary(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
         "updatedAt": row["updated_at"],
         "versionCount": version_count,
         "attachmentCount": attachment_count,
+        "parentId": row["parent_id"],
     }
 
 
@@ -146,6 +158,23 @@ def list_documents() -> list[dict]:
             "SELECT * FROM documents ORDER BY updated_at DESC, id DESC"
         ).fetchall()
         return [_doc_summary(conn, row) for row in rows]
+
+
+def _breadcrumb(conn: sqlite3.Connection, row: sqlite3.Row) -> list[dict]:
+    """自根到当前页的祖先链（含自身），最多 50 层，防止脏数据成环。"""
+    trail: list[dict] = [{"id": row["id"], "title": row["title"]}]
+    parent_id = row["parent_id"]
+    seen = {row["id"]}
+    while parent_id is not None and parent_id not in seen and len(trail) < 50:
+        seen.add(parent_id)
+        parent = conn.execute(
+            "SELECT id, title, parent_id FROM documents WHERE id = ?", (parent_id,)
+        ).fetchone()
+        if parent is None:
+            break
+        trail.insert(0, {"id": parent["id"], "title": parent["title"]})
+        parent_id = parent["parent_id"]
+    return trail
 
 
 def get_document(document_id: int) -> dict | None:
@@ -162,15 +191,22 @@ def get_document(document_id: int) -> dict | None:
         ).fetchall()
         summary["content"] = row["content"]
         summary["attachments"] = [_attachment_out(a) for a in attachments]
+        summary["breadcrumb"] = _breadcrumb(conn, row)
         return summary
 
 
-def create_document(title: str, content: str) -> dict:
+def create_document(title: str, content: str, parent_id: int | None = None) -> dict:
     now = now_iso()
     with _connect() as conn:
+        if parent_id is not None:
+            parent = conn.execute(
+                "SELECT 1 FROM documents WHERE id = ?", (parent_id,)
+            ).fetchone()
+            if parent is None:
+                raise ValueError("父文档不存在")
         cur = conn.execute(
-            "INSERT INTO documents (title, content, created_at, updated_at) VALUES (?, ?, ?, ?)",
-            (title, content, now, now),
+            "INSERT INTO documents (title, content, created_at, updated_at, parent_id) VALUES (?, ?, ?, ?, ?)",
+            (title, content, now, now, parent_id),
         )
         doc_id = cur.lastrowid
         conn.execute(
@@ -217,17 +253,60 @@ def update_document(
 def delete_document(document_id: int) -> bool:
     with _connect() as conn:
         row = conn.execute(
-            "SELECT id FROM documents WHERE id = ?", (document_id,)
+            "SELECT id, parent_id FROM documents WHERE id = ?", (document_id,)
         ).fetchone()
         if row is None:
             return False
         files = conn.execute(
             "SELECT stored_name FROM attachments WHERE document_id = ?", (document_id,)
         ).fetchall()
+        # FOLIO-7：删除父页面时，子页面提升到被删页的父级，避免整棵子树消失。
+        conn.execute(
+            "UPDATE documents SET parent_id = ? WHERE parent_id = ?",
+            (row["parent_id"], document_id),
+        )
         conn.execute("DELETE FROM documents WHERE id = ?", (document_id,))
     for item in files:
         _remove_upload(item["stored_name"])
     return True
+
+
+def move_document(document_id: int, parent_id: int | None) -> tuple[bool, str | None]:
+    """把文档移动到新的父文档下（parent_id=None 表示移到根）。
+
+    返回 (是否成功, 错误信息)。校验：父必须存在、不能是自己、不能是自己的后代。
+    """
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT id, parent_id FROM documents WHERE id = ?", (document_id,)
+        ).fetchone()
+        if row is None:
+            raise KeyError(document_id)
+        if parent_id is not None:
+            if parent_id == document_id:
+                return False, "不能把文档移动到自己下面"
+            parent = conn.execute(
+                "SELECT 1 FROM documents WHERE id = ?", (parent_id,)
+            ).fetchone()
+            if parent is None:
+                return False, "父文档不存在"
+            # 沿新父的祖先链上溯，若遇到自己说明会形成环
+            cursor = parent_id
+            steps = 0
+            while cursor is not None and steps < 50:
+                if cursor == document_id:
+                    return False, "不能把文档移动到自己的子文档下面"
+                up = conn.execute(
+                    "SELECT parent_id FROM documents WHERE id = ?", (cursor,)
+                ).fetchone()
+                if up is None:
+                    break
+                cursor = up["parent_id"]
+                steps += 1
+        conn.execute(
+            "UPDATE documents SET parent_id = ? WHERE id = ?", (parent_id, document_id)
+        )
+        return True, None
 
 
 # ---------------------------------------------------------------------------

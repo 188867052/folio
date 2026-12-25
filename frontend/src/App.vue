@@ -217,7 +217,7 @@ async function openDoc(
   }
 }
 
-async function createDoc() {
+async function createDoc(parentId: number | null = null) {
   if (creating.value) return;
   if (dirty.value) {
     const ok = await save({ silent: true });
@@ -225,7 +225,7 @@ async function createDoc() {
   }
   creating.value = true;
   try {
-    const detail = await api.createDocument("未命名文档", "");
+    const detail = await api.createDocument("未命名文档", "", parentId);
     activeDoc.value = detail;
     draftTitle.value = detail.title;
     draftContent.value = detail.content;
@@ -233,7 +233,7 @@ async function createDoc() {
     syncDocUrl(detail.id);
     await refreshLists();
     editorRef.value?.focusTitle();
-    toast("已新建文档，输入标题开始写作");
+    toast(parentId ? "已新建子页面，输入标题开始写作" : "已新建文档，输入标题开始写作");
   } catch (err) {
     toast(err instanceof Error ? err.message : "新建文档失败", "error");
   } finally {
@@ -394,7 +394,8 @@ const featureCards = [
       :loading="loadingDocs"
       :user="authUser"
       @select="openDoc"
-      @create="createDoc"
+      @create="createDoc()"
+      @create-child="createDoc"
       @logout="signOut"
     />
 
@@ -413,6 +414,7 @@ const featureCards = [
         @open-attachments="attachmentOpen = true"
         @copy-link="copyShareLink"
         @delete="removeDoc"
+        @open-doc="openDoc"
       />
 
       <section v-else class="welcome" data-testid="welcome">
@@ -422,7 +424,7 @@ const featureCards = [
           <p>
             Markdown 写作、自动目录、版本历史、全文搜索与附件管理，全部收在一个安静的工作台里。
           </p>
-          <button class="welcome-cta" data-testid="welcome-new-btn" :disabled="creating" @click="createDoc">
+          <button class="welcome-cta" data-testid="welcome-new-btn" :disabled="creating" @click="createDoc()">
             <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true">
               <path d="M10 4v12M4 10h12" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
             </svg>
