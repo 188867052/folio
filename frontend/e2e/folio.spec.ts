@@ -214,7 +214,7 @@ test("FOLIO 核心流程：新建 / 编辑 / 目录 / 搜索 / 版本 / 附件",
   await expect(search).toHaveValue("");
   await expect(titleInput).toHaveValue(TITLE);
 
-  // 刷新后数据仍在（SQLite 持久化）
+  // 刷新后数据仍在（SQL Server 持久化）
   await page.reload();
   await expect(page.getByTestId("doc-title")).toHaveValue(TITLE);
   await expect(page.getByTestId("doc-version-count")).toContainText("共 5 个版本");

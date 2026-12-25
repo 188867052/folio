@@ -1,17 +1,62 @@
-"""Folio 后端 API 测试（pytest + FastAPI TestClient）。"""
+"""Folio 后端 API 测试（pytest + FastAPI TestClient + SQL Server）。
+
+测试库默认 folio_test（自动在目标 SQL Server 上创建），连接串沿用 FOLIO_DB_* 环境变量；
+如需单独指定测试库连接，可设置 FOLIO_TEST_DB_CONNECTION（此时需自行保证库已存在）。
+"""
 from __future__ import annotations
 
 import io
+import os
 import sys
 from pathlib import Path
 
+import pyodbc
 import pytest
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app import auth as folio_auth  # noqa: E402
+from app import db as folio_db  # noqa: E402
 from app.main import create_app  # noqa: E402
+
+TEST_DB_NAME = os.environ.get("FOLIO_TEST_DB_NAME", "folio_test")
+
+
+def _test_connection() -> str:
+    explicit = os.environ.get("FOLIO_TEST_DB_CONNECTION", "").strip()
+    if explicit:
+        return explicit
+    return folio_db.build_connection_string(database=TEST_DB_NAME)
+
+
+def _reset_tables(connection: str) -> None:
+    conn = pyodbc.connect(connection, autocommit=True, timeout=10)
+    try:
+        cur = conn.cursor()
+        for table in ("attachments", "versions", "documents"):
+            cur.execute(f"DELETE FROM dbo.{table};")
+            cur.execute(
+                f"IF IDENT_CURRENT(N'dbo.{table}') > 0 "
+                f"DBCC CHECKIDENT (N'dbo.{table}', RESEED, 0) WITH NO_INFOMSGS;"
+            )
+    finally:
+        conn.close()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _ensure_test_database():
+    if not os.environ.get("FOLIO_TEST_DB_CONNECTION", "").strip():
+        master = pyodbc.connect(
+            folio_db.build_connection_string(database="master"), autocommit=True, timeout=10
+        )
+        try:
+            master.cursor().execute(
+                f"IF DB_ID(N'{TEST_DB_NAME}') IS NULL CREATE DATABASE [{TEST_DB_NAME}]"
+            )
+        finally:
+            master.close()
+    yield
 
 
 @pytest.fixture()
@@ -20,8 +65,11 @@ def client(tmp_path):
     (static / "assets").mkdir(parents=True)
     (static / "index.html").write_text("<html><body>Folio SPA</body></html>", encoding="utf-8")
     (static / "assets" / "app.js").write_text("console.log('folio')", encoding="utf-8")
-    app = create_app(data_dir=tmp_path / "data", static_dir=static)
+    connection = _test_connection()
+    app = create_app(data_dir=tmp_path / "data", static_dir=static, db_connection=connection)
     with TestClient(app) as c:
+        # 启动生命周期内已完成建表，用例之间清空数据并重置自增。
+        _reset_tables(connection)
         # FOLIO-4：默认启用 SSO，接口测试统一带上已登录会话 Cookie。
         c.cookies.set(folio_auth.COOKIE_NAME, folio_auth.issue_token("agent@sso.com", "Agent"))
         yield c
@@ -122,6 +170,7 @@ def test_health_and_static(client):
     assert r.status_code == 200
     assert r.json()["status"] == "ok"
     assert r.json()["service"] == "folio"
+    assert r.json()["database"] == "ok"
 
     r = client.get("/")
     assert r.status_code == 200
@@ -264,6 +313,31 @@ def test_search_ranks_title_and_builds_snippet(client):
     assert client.get("/api/search", params={"q": "  "}).json()["count"] == 0
     # 通配符按字面量处理
     assert client.get("/api/search", params={"q": "%"}).json()["count"] == 0
+
+
+def test_search_treats_like_wildcards_literally(client):
+    # SQL Server LIKE 额外把 [ 当通配符，必须与 % _ 一样按字面量检索。
+    doc = create_doc(client, title="引用[1] 与 100% 完成", content="含下划线 a_b 与方括号 [x]")
+    for q in ("[1]", "[x]", "a_b", "100%"):
+        data = client.get("/api/search", params={"q": q}).json()
+        assert data["count"] == 1, q
+        assert data["results"][0]["id"] == doc["id"]
+    assert client.get("/api/search", params={"q": "a[b"}).json()["count"] == 0
+
+
+def test_large_content_and_unicode_roundtrip(client):
+    content = "# 大文档 📄\n\n" + ("中文内容 emoji 😀 line\n" * 2000)
+    doc = create_doc(client, title="大文档 📄 往返", content=content)
+    assert doc["title"] == "大文档 📄 往返"
+    got = client.get(f"/api/documents/{doc['id']}").json()
+    assert got["content"] == content
+    versions = client.get(f"/api/documents/{doc['id']}/versions").json()
+    assert versions[0]["size"] >= len(content)
+    updated = client.put(
+        f"/api/documents/{doc['id']}", json={"title": doc["title"], "content": content + "\n追加"}
+    ).json()
+    assert updated["content"].endswith("追加")
+    assert updated["updatedAt"] >= doc["updatedAt"]
 
 
 # ---------------------------------------------------------------------------

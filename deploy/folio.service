@@ -8,6 +8,7 @@ User=folio
 Group=folio
 WorkingDirectory=/opt/folio/current
 EnvironmentFile=/etc/folio/folio.env
+Environment=PYTHONDONTWRITEBYTECODE=1
 ExecStart=/opt/folio/venv/bin/uvicorn app.main:app --host 0.0.0.0 --port __PORT__ --app-dir /opt/folio/current/backend
 Restart=on-failure
 RestartSec=5
