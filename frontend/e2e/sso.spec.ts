@@ -17,8 +17,8 @@ test("FOLIO-4 仅 SSO 登录：未登录跳转统一身份认证、登录后进�
 
   // 2. 未登录访问站点自动跳转 SSO 登录页，且带上 folio 客户端与回调地址
   await page.goto("/");
-  await expect(page).toHaveURL(/122\.51\.32\.81:8083\/login\?.*clientId=folio/);
-  await expect(page).toHaveURL(/redirectUri=http%3A%2F%2F122\.51\.32\.81%3A8085%2Fapi%2Fauth%2Fsso%2Fcallback/);
+  await expect(page).toHaveURL(/117\.62\.207\.234:8083\/login\?.*clientId=folio/);
+  await expect(page).toHaveURL(/redirectUri=http%3A%2F%2F117\.62\.207\.234%3A8085%2Fapi%2Fauth%2Fsso%2Fcallback/);
   await expect(page.locator('input[type="password"]')).toBeVisible();
   await page.screenshot({ path: resolve(EVIDENCE_DIR, "01-sso-login.png"), fullPage: true });
 
@@ -26,7 +26,7 @@ test("FOLIO-4 仅 SSO 登录：未登录跳转统一身份认证、登录后进�
   await page.getByPlaceholder("name@example.com").fill(SSO_EMAIL);
   await page.getByPlaceholder("输入密码").fill(SSO_PASSWORD);
   await page.getByRole("button", { name: /登录|进入/ }).first().click();
-  await expect(page).toHaveURL(/122\.51\.32\.81:8085\//, { timeout: 20000 });
+  await expect(page).toHaveURL(/117\.62\.207\.234:8085\//, { timeout: 20000 });
   await expect(page.getByTestId("sidebar-user")).toBeVisible();
   await expect(page.getByTestId("user-email")).toHaveText(SSO_EMAIL);
   await expect(page.getByTestId("user-display-name")).toHaveText("Admin");
@@ -43,11 +43,11 @@ test("FOLIO-4 仅 SSO 登录：未登录跳转统一身份认证、登录后进�
 
   // 5. 退出登录：清除本站 Cookie 并跳转 SSO 全局登出
   await page.getByTestId("logout-btn").click();
-  await expect(page).toHaveURL(/122\.51\.32\.81:8083\/login/, { timeout: 20000 });
+  await expect(page).toHaveURL(/117\.62\.207\.234:8083\/login/, { timeout: 20000 });
   expect((await page.context().cookies()).some((item) => item.name === "folio_token")).toBeFalsy();
   await page.screenshot({ path: resolve(EVIDENCE_DIR, "03-after-logout.png"), fullPage: true });
 
   // 6. 退出后再次访问站点仍需 SSO 登录
   await page.goto("/");
-  await expect(page).toHaveURL(/122\.51\.32\.81:8083\/login\?.*clientId=folio/);
+  await expect(page).toHaveURL(/117\.62\.207\.234:8083\/login\?.*clientId=folio/);
 });
