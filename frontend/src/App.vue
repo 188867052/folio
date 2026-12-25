@@ -378,8 +378,8 @@ const featureCards = [
     desc: "上传图片与文档到当前文档，一键插入正文或下载分享。"
   },
   {
-    title: "SQLite 存储",
-    desc: "单文件数据库零配置，文档、版本与附件索引统一持久化。"
+    title: "SQL Server 存储",
+    desc: "SQL Server 数据库统一保存文档、版本与附件索引，附件原文件持久化到服务端。"
   }
 ];
 </script>

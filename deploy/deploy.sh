@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Folio 非交互部署脚本（本地构建前端 → 打包后端与静态资源 → 上传 → 远端安装）。
-# 可通过环境变量覆盖：DEPLOY_SERVER / DEPLOY_USER / DEPLOY_SSH_PORT / DEPLOY_HTTP_PORT
+# Folio 非交互部署脚本（天翼云：本地构建前端 → 打包后端与静态资源 → 上传 → 远端安装）。
+# 默认目标 117.62.207.234:8085，可通过环境变量覆盖：DEPLOY_SERVER / DEPLOY_USER / DEPLOY_SSH_PORT / DEPLOY_HTTP_PORT
 set -Eeuo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SERVER="${DEPLOY_SERVER:-122.51.32.81}"
+SERVER="${DEPLOY_SERVER:-117.62.207.234}"
 REMOTE_USER="${DEPLOY_USER:-root}"
 SSH_PORT="${DEPLOY_SSH_PORT:-22}"
 HTTP_PORT="${DEPLOY_HTTP_PORT:-8085}"
@@ -49,6 +49,6 @@ echo "==> Install and restart service"
 ssh -p "$SSH_PORT" "${SSH_OPTS[@]}" "$TARGET" "bash /tmp/install-server.sh /tmp/$(basename "$ARCHIVE") $RELEASE_ID $HTTP_PORT"
 
 echo "==> Remote health check"
-curl --fail --silent "http://$SERVER:$HTTP_PORT/api/health" && echo
+curl --fail --silent --max-time 15 "http://$SERVER:$HTTP_PORT/api/health" && echo
 
 echo "Deployment complete: http://$SERVER:$HTTP_PORT"

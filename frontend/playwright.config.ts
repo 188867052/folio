@@ -6,7 +6,7 @@ export default defineConfig({
   workers: 1,
   fullyParallel: false,
   use: {
-    baseURL: process.env.E2E_BASE_URL || "http://122.51.32.81:8085",
+    baseURL: process.env.E2E_BASE_URL || "http://117.62.207.234:8085",
     channel: "chrome",
     headless: true,
     viewport: { width: 1440, height: 900 },

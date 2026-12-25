@@ -90,7 +90,7 @@ test("FOLIO-7 页面层级树与面包屑：新建子页面 / 树形导航 / 展
   await expect(parentRow).toHaveClass(/active/);
   await page.screenshot({ path: resolve(EVIDENCE_DIR, "03-parent-active.png"), fullPage: false });
 
-  // 7. 刷新后树结构仍保持（SQLite 持久化）
+  // 7. 刷新后树结构仍保持（SQL Server 持久化）
   await page.reload();
   await expect(page.locator(`[data-node-id="${parentId}"] [data-node-id="${childId}"]`)).toHaveCount(1);
   await expect(page.getByTestId(`doc-item-${childId}`)).toBeVisible();

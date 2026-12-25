@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import re
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
@@ -39,14 +40,28 @@ def _stored_name(file_name: str) -> str:
     return uuid.uuid4().hex + suffix
 
 
-def create_app(data_dir: str | Path | None = None, static_dir: str | Path | None = None) -> FastAPI:
+def create_app(
+    data_dir: str | Path | None = None,
+    static_dir: str | Path | None = None,
+    db_connection: str | None = None,
+) -> FastAPI:
     resolved_data = Path(
         data_dir or os.environ.get("FOLIO_DATA_DIR") or (Path(__file__).resolve().parents[1] / "data")
     )
-    db.configure(resolved_data)
-    db.init_db()
+    db.configure(resolved_data, connection=db_connection)
 
-    app = FastAPI(title="Folio API", version="1.0.0", description="个人文档与知识管理平台 API")
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        # 启动时幂等建表（SQL Server）；数据库不可用时启动失败，交由 systemd 重试。
+        db.init_db()
+        yield
+
+    app = FastAPI(
+        title="Folio API",
+        version="1.0.0",
+        description="个人文档与知识管理平台 API",
+        lifespan=lifespan,
+    )
     app.state.data_dir = resolved_data
     app.state.static_dir = (
         Path(static_dir).resolve()
@@ -60,7 +75,17 @@ def create_app(data_dir: str | Path | None = None, static_dir: str | Path | None
     # ---------------- 健康检查 ----------------
     @app.get("/api/health")
     def health() -> dict:
-        return {"status": "ok", "service": "folio", "version": "1.0.0", "time": db.now_iso()}
+        try:
+            db.ping()
+        except Exception:
+            raise HTTPException(status_code=503, detail="数据库不可用") from None
+        return {
+            "status": "ok",
+            "service": "folio",
+            "version": "1.0.0",
+            "database": "ok",
+            "time": db.now_iso(),
+        }
 
     @app.get("/api/stats")
     def stats() -> dict:
