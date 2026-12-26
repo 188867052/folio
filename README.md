@@ -241,4 +241,6 @@ curl -s http://127.0.0.1:8085/api/health
 
 - 端点：`POST /api/mcp`（Streamable HTTP，JSON-RPC 2.0），复用现有登录态（Cookie `folio_token` 或 `Authorization: Bearer`），未登录返回 401。
 - 支持 `initialize` → `notifications/initialized` → `tools/list` → `tools/call`，`ping` 可用。
-- 首期只读工具：`list_documents`、`get_document`、`search_documents`、`list_document_versions`、`list_attachments`、`get_stats`；工具错误按 MCP 规范返回 `isError: true` 文本。
+- 只读工具：`list_documents`、`get_document`、`search_documents`、`list_document_versions`、`list_attachments`、`get_stats`。
+- 写入工具：`create_document`（按标题/正文/可选 `parentId` 新建文档，返回文档详情）、`update_document`（按 `documentId` 更新标题和/或正文，未传字段保持原值，可带版本备注 `note`，内容或标题变化时自动生成新版本并返回 `{document, versionCreated}`）；标题非空且不超过 200 字符，备注不超过 120 字符。
+- 工具错误按 MCP 规范返回 `isError: true` 文本。
