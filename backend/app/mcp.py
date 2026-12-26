@@ -2,7 +2,8 @@
 
 传输走 Streamable HTTP：POST /api/mcp，JSON-RPC 2.0，复用 Folio 现有登录态
 （Cookie `folio_token` 或 Authorization: Bearer，与 /api/documents 等接口一致）。
-首期提供只读工具：文档列表 / 详情 / 搜索 / 版本 / 附件 / 统计。
+提供只读工具：文档列表 / 详情 / 搜索 / 版本 / 附件 / 统计，以及文档写入工具：
+新建文档 / 更新文档（标题、正文与版本备注）。
 """
 from __future__ import annotations
 
@@ -14,6 +15,8 @@ from . import db
 SERVER_INFO = {"name": "folio", "version": "1.0.0"}
 DEFAULT_PROTOCOL_VERSION = "2024-11-05"
 MAX_SEARCH_LIMIT = 100
+MAX_TITLE_LEN = 200
+MAX_NOTE_LEN = 120
 
 
 def _tool(name: str, description: str, properties: dict[str, Any], required: list[str] | None = None) -> dict[str, Any]:
@@ -59,6 +62,27 @@ TOOLS: list[dict[str, Any]] = [
         ["documentId"],
     ),
     _tool("get_stats", "获取 Folio 文档 / 版本 / 附件数量与存储占用统计。", {}),
+    _tool(
+        "create_document",
+        "新建文档（可指定父文档），返回创建后的文档详情（含文档 ID、正文与面包屑路径）。",
+        {
+            "title": {"type": "string", "description": f"文档标题（非空，最长 {MAX_TITLE_LEN} 个字符）"},
+            "content": {"type": "string", "description": "文档 Markdown 正文，默认空字符串"},
+            "parentId": {"type": "integer", "description": "父文档 ID（可选，不传或 null 表示根目录）"},
+        },
+        ["title"],
+    ),
+    _tool(
+        "update_document",
+        "更新已有文档的标题和/或正文（未传的字段保持原值），内容或标题变化时自动生成新版本。",
+        {
+            "documentId": {"type": "integer", "description": "文档 ID"},
+            "title": {"type": "string", "description": f"新标题（可选，非空，最长 {MAX_TITLE_LEN} 个字符）"},
+            "content": {"type": "string", "description": "新 Markdown 正文（可选）"},
+            "note": {"type": "string", "description": f"版本备注（可选，最长 {MAX_NOTE_LEN} 个字符），默认「保存」"},
+        },
+        ["documentId"],
+    ),
 ]
 
 
@@ -112,6 +136,53 @@ def _get_stats(_args: dict[str, Any]) -> Any:
     return db.stats()
 
 
+def _validate_title(value: Any) -> str:
+    if not isinstance(value, str):
+        raise ValueError("参数 title 必须是字符串。")
+    title = value.strip()
+    if not title:
+        raise ValueError("标题不能为空。")
+    if len(title) > MAX_TITLE_LEN:
+        raise ValueError(f"标题长度不能超过 {MAX_TITLE_LEN} 个字符。")
+    return title
+
+
+def _create_document(args: dict[str, Any]) -> Any:
+    title = _validate_title(args.get("title"))
+    content = args.get("content", "")
+    if content is None:
+        content = ""
+    if not isinstance(content, str):
+        raise ValueError("参数 content 必须是字符串。")
+    parent_id = args.get("parentId")
+    if parent_id is not None and (isinstance(parent_id, bool) or not isinstance(parent_id, int)):
+        raise ValueError("参数 parentId 必须是整数。")
+    try:
+        return db.create_document(title, content, parent_id)
+    except ValueError as exc:
+        raise ValueError(str(exc)) from None
+
+
+def _update_document(args: dict[str, Any]) -> Any:
+    document_id = _require_int(args, "documentId")
+    existing = db.get_document(document_id)
+    if existing is None:
+        raise ValueError(f"文档不存在：{document_id}")
+    title = _validate_title(args.get("title", existing["title"]))
+    content = args.get("content", existing["content"])
+    if not isinstance(content, str):
+        raise ValueError("参数 content 必须是字符串。")
+    note = args.get("note")
+    if note is not None:
+        if not isinstance(note, str):
+            raise ValueError("参数 note 必须是字符串。")
+        if len(note) > MAX_NOTE_LEN:
+            raise ValueError(f"版本备注长度不能超过 {MAX_NOTE_LEN} 个字符。")
+        note = note.strip() or None
+    detail, created = db.update_document(document_id, title, content, note)
+    return {"document": detail, "versionCreated": created}
+
+
 _HANDLERS: dict[str, Callable[[dict[str, Any]], Any]] = {
     "list_documents": _list_documents,
     "get_document": _get_document,
@@ -119,6 +190,8 @@ _HANDLERS: dict[str, Callable[[dict[str, Any]], Any]] = {
     "list_document_versions": _list_document_versions,
     "list_attachments": _list_attachments,
     "get_stats": _get_stats,
+    "create_document": _create_document,
+    "update_document": _update_document,
 }
 
 
