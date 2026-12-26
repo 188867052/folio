@@ -7,12 +7,12 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi import Body, FastAPI, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import auth, db
+from . import auth, db, mcp
 from .schemas import DocumentCreate, DocumentMove, DocumentUpdate
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
@@ -296,6 +296,15 @@ def create_app(
         query = q.strip()
         results = db.search_documents(query)
         return {"query": query, "count": len(results), "results": results}
+
+    # ---------------- MCP（FOLIO-11） ----------------
+    @app.post("/api/mcp")
+    async def mcp_endpoint(payload: dict = Body(...)):
+        # 与 /api/* 一致受登录态保护（sso_auth_guard），工具以当前登录用户身份只读访问 Folio 数据。
+        result = await run_in_threadpool(mcp.handle_message, payload)
+        if result is None:
+            return Response(status_code=202)
+        return JSONResponse(result)
 
     # ---------------- 前端静态资源 ----------------
     static_root: Path = app.state.static_dir
