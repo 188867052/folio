@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import sys
 from pathlib import Path
@@ -410,3 +411,72 @@ def test_folio7_delete_parent_reparents_children(client):
     # 叶子的面包屑不再包含已删除的中间层
     crumbs = client.get(f"/api/documents/{leaf['id']}").json()["breadcrumb"]
     assert [c["id"] for c in crumbs] == [root["id"], leaf["id"]]
+
+
+def _mcp(client, method, params=None, msg_id=1):
+    payload = {"jsonrpc": "2.0", "method": method}
+    if msg_id is not None:
+        payload["id"] = msg_id
+    if params is not None:
+        payload["params"] = params
+    return client.post("/api/mcp", json=payload)
+
+
+def test_folio11_mcp_protocol_and_read_tools(client):
+    doc = create_doc(client, title="MCP 接入说明", content="Folio 支持 MCP 只读查询文档。")
+    create_child(client, doc["id"], title="子页面 MCP 说明", content="子页面正文")
+
+    # initialize 握手
+    r = _mcp(client, "initialize", {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "pytest", "version": "1"}})
+    assert r.status_code == 200
+    init = r.json()["result"]
+    assert init["protocolVersion"] == "2024-11-05"
+    assert init["capabilities"]["tools"] == {"listChanged": False}
+    assert init["serverInfo"]["name"] == "folio"
+
+    # notifications/initialized 返回 202 且无 body
+    r = _mcp(client, "notifications/initialized", msg_id=None)
+    assert r.status_code == 202
+    assert r.content == b""
+
+    # tools/list 列出 6 个只读工具
+    r = _mcp(client, "tools/list")
+    names = [t["name"] for t in r.json()["result"]["tools"]]
+    assert names == ["list_documents", "get_document", "search_documents", "list_document_versions", "list_attachments", "get_stats"]
+
+    def call(name, arguments=None):
+        resp = _mcp(client, "tools/call", {"name": name, "arguments": arguments or {}})
+        assert resp.status_code == 200
+        return resp.json()["result"]
+
+    # list_documents
+    docs = json.loads(call("list_documents")["content"][0]["text"])
+    assert {d["id"] for d in docs} == {d["id"] for d in client.get("/api/documents").json()}
+
+    # get_document 含正文与面包屑
+    detail = json.loads(call("get_document", {"documentId": doc["id"]})["content"][0]["text"])
+    assert detail["title"] == "MCP 接入说明"
+    assert "只读查询" in detail["content"]
+
+    # search_documents
+    search = json.loads(call("search_documents", {"query": "MCP"})["content"][0]["text"])
+    assert search["count"] == 2
+    assert search["results"][0]["matchedIn"] in ("title", "both")
+
+    # versions / attachments / stats
+    versions = json.loads(call("list_document_versions", {"documentId": doc["id"]})["content"][0]["text"])
+    assert len(versions) == 1
+    assert json.loads(call("list_attachments", {"documentId": doc["id"]})["content"][0]["text"]) == []
+    stats = json.loads(call("get_stats")["content"][0]["text"])
+    assert stats["documents"] == 2
+
+    # 不存在的文档与未知工具均以 isError 返回
+    missing = call("get_document", {"documentId": 99999})
+    assert missing["isError"] is True
+    unknown = call("no_such_tool")
+    assert unknown["isError"] is True
+    assert "未知工具" in unknown["content"][0]["text"]
+
+    # 未登录不可访问 /api/mcp
+    client.cookies.clear()
+    assert _mcp(client, "tools/list").status_code == 401
