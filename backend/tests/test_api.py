@@ -442,7 +442,10 @@ def test_folio11_mcp_protocol_and_read_tools(client):
     # tools/list 列出 6 个只读工具
     r = _mcp(client, "tools/list")
     names = [t["name"] for t in r.json()["result"]["tools"]]
-    assert names == ["list_documents", "get_document", "search_documents", "list_document_versions", "list_attachments", "get_stats"]
+    assert names == [
+        "list_documents", "get_document", "search_documents", "list_document_versions", "list_attachments", "get_stats",
+        "create_document", "update_document",
+    ]
 
     def call(name, arguments=None):
         resp = _mcp(client, "tools/call", {"name": name, "arguments": arguments or {}})
@@ -480,3 +483,71 @@ def test_folio11_mcp_protocol_and_read_tools(client):
     # 未登录不可访问 /api/mcp
     client.cookies.clear()
     assert _mcp(client, "tools/list").status_code == 401
+
+
+def test_folio11_mcp_create_and_update_document(client):
+    def call(name, arguments=None):
+        resp = _mcp(client, "tools/call", {"name": name, "arguments": arguments or {}})
+        assert resp.status_code == 200
+        return resp.json()["result"]
+
+    # 通过 MCP 新建根文档
+    created = call("create_document", {"title": "  MCP 新建文档  ", "content": "# 初稿\n\n由 MCP 创建"})
+    assert "isError" not in created
+    doc = json.loads(created["content"][0]["text"])
+    assert doc["id"] > 0
+    assert doc["title"] == "MCP 新建文档"
+    assert doc["content"] == "# 初稿\n\n由 MCP 创建"
+    assert doc["parentId"] is None
+    assert [c["id"] for c in doc["breadcrumb"]] == [doc["id"]]
+
+    # 通过 REST 也能读到同一篇文档
+    fetched = client.get(f"/api/documents/{doc['id']}").json()
+    assert fetched["title"] == "MCP 新建文档"
+
+    # 在父文档下新建子文档
+    child = json.loads(call("create_document", {"title": "子文档", "content": "子正文", "parentId": doc["id"]})["content"][0]["text"])
+    assert child["parentId"] == doc["id"]
+    assert [c["id"] for c in child["breadcrumb"]] == [doc["id"], child["id"]]
+
+    # 通过 MCP 更新标题与正文，生成新版本并记录备注
+    updated = call("update_document", {"documentId": doc["id"], "title": "MCP 新建文档（修订）", "content": "修订后的正文", "note": "MCP 更新"})
+    assert "isError" not in updated
+    payload = json.loads(updated["content"][0]["text"])
+    assert payload["versionCreated"] is True
+    assert payload["document"]["title"] == "MCP 新建文档（修订）"
+    assert payload["document"]["content"] == "修订后的正文"
+    versions = json.loads(call("list_document_versions", {"documentId": doc["id"]})["content"][0]["text"])
+    assert sorted(v["versionNo"] for v in versions) == [1, 2]
+    assert versions[0]["versionNo"] == 2 and versions[0]["note"] == "MCP 更新"
+
+    # 仅传 documentId：未传字段保持原值，不产生新版本
+    noop = json.loads(call("update_document", {"documentId": doc["id"]})["content"][0]["text"])
+    assert noop["versionCreated"] is False
+    assert noop["document"]["title"] == "MCP 新建文档（修订）"
+    assert noop["document"]["content"] == "修订后的正文"
+
+    # 只改正文：标题保持原值
+    content_only = json.loads(call("update_document", {"documentId": doc["id"], "content": "仅更新正文"})["content"][0]["text"])
+    assert content_only["versionCreated"] is True
+    assert content_only["document"]["title"] == "MCP 新建文档（修订）"
+    assert content_only["document"]["content"] == "仅更新正文"
+
+    # 参数校验与不存在的文档返回 isError
+    assert call("create_document", {"title": "   "})["isError"] is True
+    assert call("create_document", {})["isError"] is True
+    assert call("create_document", {"title": "x" * 201})["isError"] is True
+    bad_parent = call("create_document", {"title": "孤儿", "parentId": 99999})
+    assert bad_parent["isError"] is True
+    assert "父文档不存在" in bad_parent["content"][0]["text"]
+    missing = call("update_document", {"documentId": 99999, "content": "x"})
+    assert missing["isError"] is True
+    assert "文档不存在" in missing["content"][0]["text"]
+    bad_note = call("update_document", {"documentId": doc["id"], "note": "n" * 121})
+    assert bad_note["isError"] is True
+    bad_type = call("update_document", {"documentId": doc["id"], "content": 123})
+    assert bad_type["isError"] is True
+
+    # 统计反映新增文档
+    stats = json.loads(call("get_stats")["content"][0]["text"])
+    assert stats["documents"] == 2
