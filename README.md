@@ -236,3 +236,9 @@ curl -s http://127.0.0.1:8085/api/health
 - **页面层级**：`documents.parent_id` 自引用外键（`NULL` 表示根页面）；面包屑沿父链上溯（最多 50 层、带成环保护）；移动页面校验目标父存在且不能是自己或自己的子孙。
 - **时间与主键**：`created_at` / `updated_at` 以 `DATETIME2(3)` 存 UTC，接口统一输出 `YYYY-MM-DDTHH:mm:ss.sssZ`；文档/版本/附件主键为 `INT IDENTITY(1,1)`，插入用 `OUTPUT INSERTED.id` 取回。
 - **前端渲染**：`markdown-it` 关闭原始 HTML，链接统一带 `target="_blank" rel="noopener noreferrer"`；标题 id 与目录提取共用同一套顺序规则，保证目录点击定位准确。
+
+## MCP 支持（FOLIO-11）
+
+- 端点：`POST /api/mcp`（Streamable HTTP，JSON-RPC 2.0），复用现有登录态（Cookie `folio_token` 或 `Authorization: Bearer`），未登录返回 401。
+- 支持 `initialize` → `notifications/initialized` → `tools/list` → `tools/call`，`ping` 可用。
+- 首期只读工具：`list_documents`、`get_document`、`search_documents`、`list_document_versions`、`list_attachments`、`get_stats`；工具错误按 MCP 规范返回 `isError: true` 文本。
